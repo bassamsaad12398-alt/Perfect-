@@ -1,0 +1,95 @@
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
+local autoHoldEnabled = false -- حالة الضغط المطول
+local espEnabled = false      -- حالة الـ ESP
+
+-- الواجهة
+local gui = Instance.new("ScreenGui", player:WaitForChild("PlayerGui"))
+gui.Name = "CrateTools"
+
+local frame = Instance.new("Frame", gui)
+frame.Size = UDim2.new(0, 200, 0, 150)
+frame.Position = UDim2.new(0.5, -100, 0.5, -75)
+frame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+frame.Draggable = true
+frame.Active = true
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+-- زر الضغط المطول (Auto Hold)
+local btnHold = Instance.new("TextButton", frame)
+btnHold.Size = UDim2.new(0.8, 0, 0, 50)
+btnHold.Position = UDim2.new(0.1, 0, 0.1, 0)
+btnHold.Text = "Auto Hold: OFF"
+btnHold.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+btnHold.TextColor3 = Color3.fromRGB(255, 255, 255)
+Instance.new("UICorner", btnHold).CornerRadius = UDim.new(0, 8)
+
+-- زر الـ ESP
+local btnEsp = Instance.new("TextButton", frame)
+btnEsp.Size = UDim2.new(0.8, 0, 0, 50)
+btnEsp.Position = UDim2.new(0.1, 0, 0.6, 0)
+btnEsp.Text = "ESP: OFF"
+btnEsp.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+btnEsp.TextColor3 = Color3.fromRGB(255, 255, 255)
+Instance.new("UICorner", btnEsp).CornerRadius = UDim.new(0, 8)
+
+-- وظائف الأزرار
+btnHold.MouseButton1Click:Connect(function()
+    autoHoldEnabled = not autoHoldEnabled
+    btnHold.Text = autoHoldEnabled and "Auto Hold: ON" or "Auto Hold: OFF"
+    btnHold.BackgroundColor3 = autoHoldEnabled and Color3.fromRGB(50, 200, 50) or Color3.fromRGB(200, 50, 50)
+end)
+
+btnEsp.MouseButton1Click:Connect(function()
+    espEnabled = not espEnabled
+    btnEsp.Text = espEnabled and "ESP: ON" or "ESP: OFF"
+    btnEsp.BackgroundColor3 = espEnabled and Color3.fromRGB(50, 200, 50) or Color3.fromRGB(200, 50, 50)
+end)
+
+-- نظام الـ ESP
+task.spawn(function()
+    while true do
+        if espEnabled then
+            for _, obj in pairs(workspace:GetDescendants()) do
+                if obj:IsA("BasePart") and obj.Name == "NormalCrate" then
+                    if not obj:FindFirstChild("Highlight") then
+                        local h = Instance.new("Highlight", obj)
+                        h.FillColor = Color3.fromRGB(0, 255, 255)
+                    end
+                end
+            end
+        else
+            for _, obj in pairs(workspace:GetDescendants()) do
+                if obj:IsA("BasePart") and obj.Name == "NormalCrate" then
+                    if obj:FindFirstChild("Highlight") then obj.Highlight:Destroy() end
+                end
+            end
+        end
+        task.wait(1)
+    end
+end)
+
+-- نظام الضغط المطول (Auto Hold)
+task.spawn(function()
+    while true do
+        if autoHoldEnabled then
+            local char = player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                for _, obj in pairs(workspace:GetDescendants()) do
+                    if obj:IsA("BasePart") and obj.Name == "NormalCrate" then
+                        local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt")
+                        -- المسافة 15 مناسبة عشان يلقط الزر
+                        if prompt and prompt.Enabled and (hrp.Position - obj.Position).Magnitude < 15 then
+                            prompt:InputHoldBegin()
+                            -- يبقى معلق لحد ما يختفي الصندوق أو تبعد
+                            repeat task.wait(0.1) until not obj or not obj.Parent or not prompt.Enabled or (hrp.Position - obj.Position).Magnitude > 15
+                            prompt:InputHoldEnd()
+                        end
+                    end
+                end
+            end
+        end
+        task.wait(0.2)
+    end
+end)
