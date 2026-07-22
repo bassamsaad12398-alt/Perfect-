@@ -1,67 +1,144 @@
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
-local autoHoldEnabled = false -- حالة الضغط المطول
-local espEnabled = false      -- حالة الـ ESP
 
--- الواجهة
-local gui = Instance.new("ScreenGui", player:WaitForChild("PlayerGui"))
-gui.Name = "CrateTools"
+-- حفظ حالات الأزرار
+local autoHoldEnabled = false 
+local espEnabled = false      
 
-local frame = Instance.new("Frame", gui)
-frame.Size = UDim2.new(0, 200, 0, 150)
-frame.Position = UDim2.new(0.5, -100, 0.5, -75)
-frame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
-frame.Draggable = true
-frame.Active = true
-Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+-- مراجع للأزرار
+local btnHold, btnEsp, btnTp
 
--- زر الضغط المطول (Auto Hold)
-local btnHold = Instance.new("TextButton", frame)
-btnHold.Size = UDim2.new(0.8, 0, 0, 50)
-btnHold.Position = UDim2.new(0.1, 0, 0.1, 0)
-btnHold.Text = "Auto Hold: OFF"
-btnHold.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
-btnHold.TextColor3 = Color3.fromRGB(255, 255, 255)
-Instance.new("UICorner", btnHold).CornerRadius = UDim.new(0, 8)
+-- دالة لإنشاء الواجهة
+local function createGui()
+    local existingGui = player.PlayerGui:FindFirstChild("CrateTools")
+    if existingGui then
+        existingGui:Destroy()
+    end
 
--- زر الـ ESP
-local btnEsp = Instance.new("TextButton", frame)
-btnEsp.Size = UDim2.new(0.8, 0, 0, 50)
-btnEsp.Position = UDim2.new(0.1, 0, 0.6, 0)
-btnEsp.Text = "ESP: OFF"
-btnEsp.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
-btnEsp.TextColor3 = Color3.fromRGB(255, 255, 255)
-Instance.new("UICorner", btnEsp).CornerRadius = UDim.new(0, 8)
+    local gui = Instance.new("ScreenGui", player:WaitForChild("PlayerGui"))
+    gui.Name = "CrateTools"
+    gui.ResetOnSpawn = false
 
--- وظائف الأزرار
-btnHold.MouseButton1Click:Connect(function()
-    autoHoldEnabled = not autoHoldEnabled
+    -- كبرت حجم الإطار شوي عشان يكفي الزر الجديد
+    local frame = Instance.new("Frame", gui)
+    frame.Size = UDim2.new(0, 200, 0, 210)
+    frame.Position = UDim2.new(0.5, -100, 0.5, -105)
+    frame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+    frame.Draggable = true
+    frame.Active = true
+    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+    -- زر الضغط المطول (Auto Hold)
+    btnHold = Instance.new("TextButton", frame)
+    btnHold.Size = UDim2.new(0.8, 0, 0, 40)
+    btnHold.Position = UDim2.new(0.1, 0, 0.08, 0)
     btnHold.Text = autoHoldEnabled and "Auto Hold: ON" or "Auto Hold: OFF"
     btnHold.BackgroundColor3 = autoHoldEnabled and Color3.fromRGB(50, 200, 50) or Color3.fromRGB(200, 50, 50)
-end)
+    btnHold.TextColor3 = Color3.fromRGB(255, 255, 255)
+    Instance.new("UICorner", btnHold).CornerRadius = UDim.new(0, 8)
 
-btnEsp.MouseButton1Click:Connect(function()
-    espEnabled = not espEnabled
+    -- زر الـ ESP
+    btnEsp = Instance.new("TextButton", frame)
+    btnEsp.Size = UDim2.new(0.8, 0, 0, 40)
+    btnEsp.Position = UDim2.new(0.1, 0, 0.38, 0)
     btnEsp.Text = espEnabled and "ESP: ON" or "ESP: OFF"
     btnEsp.BackgroundColor3 = espEnabled and Color3.fromRGB(50, 200, 50) or Color3.fromRGB(200, 50, 50)
-end)
+    btnEsp.TextColor3 = Color3.fromRGB(255, 255, 255)
+    Instance.new("UICorner", btnEsp).CornerRadius = UDim.new(0, 8)
 
--- نظام الـ ESP
+    -- زر الانتقال إلى أقرب صندوق (Teleport) - يدوي
+    btnTp = Instance.new("TextButton", frame)
+    btnTp.Size = UDim2.new(0.8, 0, 0, 40)
+    btnTp.Position = UDim2.new(0.1, 0, 0.68, 0)
+    btnTp.Text = "TP to Crate"
+    btnTp.BackgroundColor3 = Color3.fromRGB(50, 100, 200)
+    btnTp.TextColor3 = Color3.fromRGB(255, 255, 255)
+    Instance.new("UICorner", btnTp).CornerRadius = UDim.new(0, 8)
+
+    -- وظائف الأزرار
+    btnHold.MouseButton1Click:Connect(function()
+        autoHoldEnabled = not autoHoldEnabled
+        btnHold.Text = autoHoldEnabled and "Auto Hold: ON" or "Auto Hold: OFF"
+        btnHold.BackgroundColor3 = autoHoldEnabled and Color3.fromRGB(50, 200, 50) or Color3.fromRGB(200, 50, 50)
+    end)
+
+    btnEsp.MouseButton1Click:Connect(function()
+        espEnabled = not espEnabled
+        btnEsp.Text = espEnabled and "ESP: ON" or "ESP: OFF"
+        btnEsp.BackgroundColor3 = espEnabled and Color3.fromRGB(50, 200, 50) or Color3.fromRGB(200, 50, 50)
+    end)
+
+    -- وظيفة زر الانتقال اليدوي لأقرب صندوق
+    btnTp.MouseButton1Click:Connect(function()
+        local char = player.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            local closestCrate = nil
+            local shortestDist = math.huge
+            
+            for _, obj in pairs(workspace:GetDescendants()) do
+                if obj:IsA("BasePart") and obj.Name == "NormalCrate" then
+                    local dist = (hrp.Position - obj.Position).Magnitude
+                    if dist < shortestDist then
+                        shortestDist = dist
+                        closestCrate = obj
+                    end
+                end
+            end
+            
+            if closestCrate then
+                hrp.CFrame = closestCrate.CFrame + Vector3.new(0, 3, 0) -- ينقلك فوق الصندوق بشوي عشان ما تعلق
+            end
+        end
+    end)
+end
+
+-- تشغيل الواجهة لأول مرة
+createGui()
+
+-- نظام الـ ESP الواضح من بعيد
 task.spawn(function()
     while true do
         if espEnabled then
             for _, obj in pairs(workspace:GetDescendants()) do
                 if obj:IsA("BasePart") and obj.Name == "NormalCrate" then
-                    if not obj:FindFirstChild("Highlight") then
-                        local h = Instance.new("Highlight", obj)
+                    if not obj:FindFirstChild("CrateHighlight") then
+                        local h = Instance.new("Highlight")
+                        h.Name = "CrateHighlight"
+                        h.Adornee = obj
+                        h.Parent = obj
                         h.FillColor = Color3.fromRGB(0, 255, 255)
+                        h.FillTransparency = 0.3
+                        h.OutlineColor = Color3.fromRGB(255, 255, 255)
+                        h.OutlineTransparency = 0
+                    end
+                    
+                    if not obj:FindFirstChild("CrateBillboard") then
+                        local bill = Instance.new("BillboardGui")
+                        bill.Name = "CrateBillboard"
+                        bill.Size = UDim2.new(0, 100, 0, 40)
+                        bill.StudsOffset = Vector3.new(0, 2, 0)
+                        bill.AlwaysOnTop = true
+                        bill.Adornee = obj
+                        bill.Parent = obj
+                        
+                        local textLbl = Instance.new("TextLabel", bill)
+                        textLbl.Size = UDim2.new(1, 0, 1, 0)
+                        textLbl.BackgroundTransparency = 1
+                        textLbl.TextColor3 = Color3.fromRGB(0, 255, 255)
+                        textLbl.TextScaled = true
+                        textLbl.TextStrokeTransparency = 0
+                        textLbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+                        textLbl.Font = Enum.Font.SourceSansBold
+                        textLbl.Text = "Crate"
                     end
                 end
             end
         else
             for _, obj in pairs(workspace:GetDescendants()) do
                 if obj:IsA("BasePart") and obj.Name == "NormalCrate" then
-                    if obj:FindFirstChild("Highlight") then obj.Highlight:Destroy() end
+                    if obj:FindFirstChild("CrateHighlight") then obj.CrateHighlight:Destroy() end
+                    if obj:FindFirstChild("CrateBillboard") then obj.CrateBillboard:Destroy() end
                 end
             end
         end
@@ -75,21 +152,45 @@ task.spawn(function()
         if autoHoldEnabled then
             local char = player.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if hrp then
+            local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+            
+            if hrp and humanoid and humanoid.Health > 0 then
+                local foundCrate = false
+                
                 for _, obj in pairs(workspace:GetDescendants()) do
+                    if not autoHoldEnabled then break end
+                    
                     if obj:IsA("BasePart") and obj.Name == "NormalCrate" then
                         local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt")
-                        -- المسافة 15 مناسبة عشان يلقط الزر
                         if prompt and prompt.Enabled and (hrp.Position - obj.Position).Magnitude < 15 then
-                            prompt:InputHoldBegin()
-                            -- يبقى معلق لحد ما يختفي الصندوق أو تبعد
-                            repeat task.wait(0.1) until not obj or not obj.Parent or not prompt.Enabled or (hrp.Position - obj.Position).Magnitude > 15
-                            prompt:InputHoldEnd()
+                            foundCrate = true
+                            pcall(function()
+                                prompt:InputHoldBegin()
+                            end)
+                            
+                            repeat 
+                                task.wait() 
+                                char = player.Character
+                                hrp = char and char:FindFirstChild("HumanoidRootPart")
+                                humanoid = char and char:FindFirstChildOfClass("Humanoid")
+                            until not autoHoldEnabled or not hrp or not humanoid or humanoid.Health <= 0 or not obj or not obj.Parent or not prompt.Enabled or (hrp.Position - obj.Position).Magnitude > 15
+                            
+                            pcall(function()
+                                prompt:InputHoldEnd()
+                            end)
+                            break
                         end
                     end
                 end
+                
+                if not foundCrate then
+                    task.wait(0.1)
+                end
+            else
+                task.wait(0.5)
             end
+        else
+            task.wait(0.2)
         end
-        task.wait(0.2)
     end
 end)
