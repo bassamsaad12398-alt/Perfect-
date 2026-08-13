@@ -1,196 +1,672 @@
 local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+
 local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+local camera = workspace.CurrentCamera
 
--- حفظ حالات الأزرار
-local autoHoldEnabled = false 
-local espEnabled = false      
+local running = false
+local currentHighlight = nil
+local currentESPText = nil
+local processedCrate = nil
+local holding = false
 
--- مراجع للأزرار
-local btnHold, btnEsp, btnTp
+--==================================================
+-- الإعدادات
+--==================================================
 
--- دالة لإنشاء الواجهة
-local function createGui()
-    local existingGui = player.PlayerGui:FindFirstChild("CrateTools")
-    if existingGui then
-        existingGui:Destroy()
-    end
+local CHECK_RATE = 0.01
+local HOLD_TIME = 5
 
-    local gui = Instance.new("ScreenGui", player:WaitForChild("PlayerGui"))
-    gui.Name = "CrateTools"
-    gui.ResetOnSpawn = false
+local ACTIVATION_DISTANCE = 10
 
-    -- كبرت حجم الإطار شوي عشان يكفي الزر الجديد
-    local frame = Instance.new("Frame", gui)
-    frame.Size = UDim2.new(0, 200, 0, 210)
-    frame.Position = UDim2.new(0.5, -100, 0.5, -105)
-    frame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
-    frame.Draggable = true
-    frame.Active = true
-    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+local HOLD_RETRIES = 3
+local RETRY_DELAY = 0.01
 
-    -- زر الضغط المطول (Auto Hold)
-    btnHold = Instance.new("TextButton", frame)
-    btnHold.Size = UDim2.new(0.8, 0, 0, 40)
-    btnHold.Position = UDim2.new(0.1, 0, 0.08, 0)
-    btnHold.Text = autoHoldEnabled and "Auto Hold: ON" or "Auto Hold: OFF"
-    btnHold.BackgroundColor3 = autoHoldEnabled and Color3.fromRGB(50, 200, 50) or Color3.fromRGB(200, 50, 50)
-    btnHold.TextColor3 = Color3.fromRGB(255, 255, 255)
-    Instance.new("UICorner", btnHold).CornerRadius = UDim.new(0, 8)
+local LOOK_ANGLE = 60
 
-    -- زر الـ ESP
-    btnEsp = Instance.new("TextButton", frame)
-    btnEsp.Size = UDim2.new(0.8, 0, 0, 40)
-    btnEsp.Position = UDim2.new(0.1, 0, 0.38, 0)
-    btnEsp.Text = espEnabled and "ESP: ON" or "ESP: OFF"
-    btnEsp.BackgroundColor3 = espEnabled and Color3.fromRGB(50, 200, 50) or Color3.fromRGB(200, 50, 50)
-    btnEsp.TextColor3 = Color3.fromRGB(255, 255, 255)
-    Instance.new("UICorner", btnEsp).CornerRadius = UDim.new(0, 8)
+--==================================================
+-- GUI
+--==================================================
 
-    -- زر الانتقال إلى أقرب صندوق (Teleport) - يدوي
-    btnTp = Instance.new("TextButton", frame)
-    btnTp.Size = UDim2.new(0.8, 0, 0, 40)
-    btnTp.Position = UDim2.new(0.1, 0, 0.68, 0)
-    btnTp.Text = "TP to Crate"
-    btnTp.BackgroundColor3 = Color3.fromRGB(50, 100, 200)
-    btnTp.TextColor3 = Color3.fromRGB(255, 255, 255)
-    Instance.new("UICorner", btnTp).CornerRadius = UDim.new(0, 8)
+local gui = Instance.new("ScreenGui")
+gui.Name = "NormalCrateTest"
+gui.ResetOnSpawn = false
+gui.Parent = playerGui
 
-    -- وظائف الأزرار
-    btnHold.MouseButton1Click:Connect(function()
-        autoHoldEnabled = not autoHoldEnabled
-        btnHold.Text = autoHoldEnabled and "Auto Hold: ON" or "Auto Hold: OFF"
-        btnHold.BackgroundColor3 = autoHoldEnabled and Color3.fromRGB(50, 200, 50) or Color3.fromRGB(200, 50, 50)
-    end)
+local frame = Instance.new("Frame")
+frame.Size = UDim2.fromOffset(230, 155)
+frame.Position = UDim2.new(0.5, -115, 0.15, 0)
+frame.Parent = gui
 
-    btnEsp.MouseButton1Click:Connect(function()
-        espEnabled = not espEnabled
-        btnEsp.Text = espEnabled and "ESP: ON" or "ESP: OFF"
-        btnEsp.BackgroundColor3 = espEnabled and Color3.fromRGB(50, 200, 50) or Color3.fromRGB(200, 50, 50)
-    end)
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 30)
+title.Text = "NormalCrate"
+title.TextSize = 17
+title.Parent = frame
 
-    -- وظيفة زر الانتقال اليدوي لأقرب صندوق
-    btnTp.MouseButton1Click:Connect(function()
-        local char = player.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if hrp then
-            local closestCrate = nil
-            local shortestDist = math.huge
-            
-            for _, obj in pairs(workspace:GetDescendants()) do
-                if obj:IsA("BasePart") and obj.Name == "NormalCrate" then
-                    local dist = (hrp.Position - obj.Position).Magnitude
-                    if dist < shortestDist then
-                        shortestDist = dist
-                        closestCrate = obj
-                    end
-                end
-            end
-            
-            if closestCrate then
-                hrp.CFrame = closestCrate.CFrame + Vector3.new(0, 3, 0) -- ينقلك فوق الصندوق بشوي عشان ما تعلق
-            end
-        end
-    end)
-end
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(1, -10, 0, 22)
+status.Position = UDim2.fromOffset(5, 32)
+status.Text = "الحالة: متوقف"
+status.TextSize = 14
+status.Parent = frame
 
--- تشغيل الواجهة لأول مرة
-createGui()
+local crateStatus = Instance.new("TextLabel")
+crateStatus.Size = UDim2.new(1, -10, 0, 22)
+crateStatus.Position = UDim2.fromOffset(5, 54)
+crateStatus.Text = "Crate: غير موجود"
+crateStatus.TextSize = 14
+crateStatus.Parent = frame
 
--- نظام الـ ESP الواضح من بعيد
-task.spawn(function()
-    while true do
-        if espEnabled then
-            for _, obj in pairs(workspace:GetDescendants()) do
-                if obj:IsA("BasePart") and obj.Name == "NormalCrate" then
-                    if not obj:FindFirstChild("CrateHighlight") then
-                        local h = Instance.new("Highlight")
-                        h.Name = "CrateHighlight"
-                        h.Adornee = obj
-                        h.Parent = obj
-                        h.FillColor = Color3.fromRGB(0, 255, 255)
-                        h.FillTransparency = 0.3
-                        h.OutlineColor = Color3.fromRGB(255, 255, 255)
-                        h.OutlineTransparency = 0
-                    end
-                    
-                    if not obj:FindFirstChild("CrateBillboard") then
-                        local bill = Instance.new("BillboardGui")
-                        bill.Name = "CrateBillboard"
-                        bill.Size = UDim2.new(0, 100, 0, 40)
-                        bill.StudsOffset = Vector3.new(0, 2, 0)
-                        bill.AlwaysOnTop = true
-                        bill.Adornee = obj
-                        bill.Parent = obj
-                        
-                        local textLbl = Instance.new("TextLabel", bill)
-                        textLbl.Size = UDim2.new(1, 0, 1, 0)
-                        textLbl.BackgroundTransparency = 1
-                        textLbl.TextColor3 = Color3.fromRGB(0, 255, 255)
-                        textLbl.TextScaled = true
-                        textLbl.TextStrokeTransparency = 0
-                        textLbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-                        textLbl.Font = Enum.Font.SourceSansBold
-                        textLbl.Text = "Crate"
-                    end
-                end
-            end
-        else
-            for _, obj in pairs(workspace:GetDescendants()) do
-                if obj:IsA("BasePart") and obj.Name == "NormalCrate" then
-                    if obj:FindFirstChild("CrateHighlight") then obj.CrateHighlight:Destroy() end
-                    if obj:FindFirstChild("CrateBillboard") then obj.CrateBillboard:Destroy() end
-                end
-            end
-        end
-        task.wait(1)
-    end
+local espStatus = Instance.new("TextLabel")
+espStatus.Size = UDim2.new(1, -10, 0, 22)
+espStatus.Position = UDim2.fromOffset(5, 76)
+espStatus.Text = "ESP: متوقف"
+espStatus.TextSize = 14
+espStatus.Parent = frame
+
+local holdStatus = Instance.new("TextLabel")
+holdStatus.Size = UDim2.new(1, -10, 0, 22)
+holdStatus.Position = UDim2.fromOffset(5, 98)
+holdStatus.Text = "Hold: لا يوجد"
+holdStatus.TextSize = 14
+holdStatus.Parent = frame
+
+local button = Instance.new("TextButton")
+button.Size = UDim2.fromOffset(120, 27)
+button.Position = UDim2.new(0.5, -60, 1, -32)
+button.Text = "تشغيل"
+button.TextSize = 15
+button.Parent = frame
+
+--==================================================
+-- تحريك الواجهة
+--==================================================
+
+local dragging = false
+local dragStart
+local startPos
+
+title.InputBegan:Connect(function(input)
+
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+
+		dragging = true
+		dragStart = input.Position
+		startPos = frame.Position
+
+		input.Changed:Connect(function()
+
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+			end
+
+		end)
+	end
 end)
 
--- نظام الضغط المطول (Auto Hold)
-task.spawn(function()
-    while true do
-        if autoHoldEnabled then
-            local char = player.Character
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-            
-            if hrp and humanoid and humanoid.Health > 0 then
-                local foundCrate = false
-                
-                for _, obj in pairs(workspace:GetDescendants()) do
-                    if not autoHoldEnabled then break end
-                    
-                    if obj:IsA("BasePart") and obj.Name == "NormalCrate" then
-                        local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt")
-                        if prompt and prompt.Enabled and (hrp.Position - obj.Position).Magnitude < 15 then
-                            foundCrate = true
-                            pcall(function()
-                                prompt:InputHoldBegin()
-                            end)
-                            
-                            repeat 
-                                task.wait() 
-                                char = player.Character
-                                hrp = char and char:FindFirstChild("HumanoidRootPart")
-                                humanoid = char and char:FindFirstChildOfClass("Humanoid")
-                            until not autoHoldEnabled or not hrp or not humanoid or humanoid.Health <= 0 or not obj or not obj.Parent or not prompt.Enabled or (hrp.Position - obj.Position).Magnitude > 15
-                            
-                            pcall(function()
-                                prompt:InputHoldEnd()
-                            end)
-                            break
-                        end
-                    end
-                end
-                
-                if not foundCrate then
-                    task.wait(0.1)
-                end
-            else
-                task.wait(0.5)
-            end
-        else
-            task.wait(0.2)
-        end
-    end
+UserInputService.InputChanged:Connect(function(input)
+
+	if not dragging then
+		return
+	end
+
+	if input.UserInputType ~= Enum.UserInputType.MouseMovement
+		and input.UserInputType ~= Enum.UserInputType.Touch then
+		return
+	end
+
+	local delta = input.Position - dragStart
+
+	frame.Position = UDim2.new(
+		startPos.X.Scale,
+		startPos.X.Offset + delta.X,
+		startPos.Y.Scale,
+		startPos.Y.Offset + delta.Y
+	)
+end)
+
+--==================================================
+-- الحصول على الشخصية
+--==================================================
+
+local function getRoot()
+
+	local character = player.Character
+
+	if not character then
+		return nil
+	end
+
+	return character:FindFirstChild("HumanoidRootPart")
+end
+
+--==================================================
+-- الحصول على موقع الـPrompt
+--==================================================
+
+local function getPromptPosition(prompt)
+
+	if not prompt then
+		return nil
+	end
+
+	local parent = prompt.Parent
+
+	if parent and parent:IsA("BasePart") then
+		return parent.Position
+	end
+
+	if parent and parent:IsA("Attachment") then
+		return parent.WorldPosition
+	end
+
+	local part = prompt:FindFirstAncestorWhichIsA("BasePart")
+
+	if part then
+		return part.Position
+	end
+
+	return nil
+end
+
+--==================================================
+-- فحص المسافة
+--==================================================
+
+local function isInRange(prompt)
+
+	local root = getRoot()
+	local promptPosition = getPromptPosition(prompt)
+
+	if not root or not promptPosition then
+		return false
+	end
+
+	return (root.Position - promptPosition).Magnitude <= ACTIVATION_DISTANCE
+end
+
+--==================================================
+-- فحص اتجاه الكاميرا
+--==================================================
+
+local function isLookingAtPrompt(prompt)
+
+	local promptPosition = getPromptPosition(prompt)
+
+	if not promptPosition or not camera then
+		return false
+	end
+
+	local cameraPosition = camera.CFrame.Position
+
+	local directionToPrompt =
+		(promptPosition - cameraPosition).Unit
+
+	local cameraLook =
+		camera.CFrame.LookVector
+
+	local dot =
+		cameraLook:Dot(directionToPrompt)
+
+	local angle =
+		math.deg(math.acos(math.clamp(dot, -1, 1)))
+
+	return angle <= LOOK_ANGLE
+end
+
+--==================================================
+-- البحث عن NormalCrate
+-- Workspace > Effects > NormalCrate
+--==================================================
+
+local function getCrate()
+
+	local effects = workspace:FindFirstChild("Effects")
+
+	if not effects then
+		return nil
+	end
+
+	return effects:FindFirstChild("NormalCrate")
+
+end
+
+--==================================================
+-- ESP
+--==================================================
+
+local function removeESP()
+
+	if currentHighlight then
+		currentHighlight:Destroy()
+		currentHighlight = nil
+	end
+
+	if currentESPText then
+		currentESPText:Destroy()
+		currentESPText = nil
+	end
+
+end
+
+local function updateESP(crate)
+
+	removeESP()
+
+	if not crate then
+		espStatus.Text = "ESP: ينتظر"
+		return
+	end
+
+	--==================================================
+	-- Highlight
+	--==================================================
+
+	local highlight = Instance.new("Highlight")
+
+	highlight.Name = "NormalCrateESP"
+	highlight.Adornee = crate
+	highlight.Parent = crate
+
+	highlight.FillColor = Color3.fromRGB(255, 0, 0)
+	highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+
+	highlight.FillTransparency = 0.35
+	highlight.OutlineTransparency = 0
+
+	currentHighlight = highlight
+
+	--==================================================
+	-- البحث عن Part للكتابة
+	--==================================================
+
+	local adorneePart
+
+	if crate:IsA("BasePart") then
+		adorneePart = crate
+	else
+		adorneePart = crate:FindFirstChildWhichIsA(
+			"BasePart",
+			true
+		)
+	end
+
+	--==================================================
+	-- كتابة ESP
+	--==================================================
+
+	if adorneePart then
+
+		local billboard = Instance.new("BillboardGui")
+
+		billboard.Name = "NormalCrateESPText"
+		billboard.Adornee = adorneePart
+		billboard.Parent = adorneePart
+
+		billboard.Size = UDim2.fromOffset(180, 45)
+		billboard.StudsOffset = Vector3.new(0, 4, 0)
+
+		-- مسافة ظهور ضخمة جدًا
+		billboard.MaxDistance = 100000
+
+		-- يظهر فوق الأشياء
+		billboard.AlwaysOnTop = true
+
+		local text = Instance.new("TextLabel")
+
+		text.Size = UDim2.fromScale(1, 1)
+		text.BackgroundTransparency = 1
+
+		text.Text = "NORMAL CRATE"
+
+		-- لون واضح
+		text.TextColor3 = Color3.fromRGB(255, 255, 0)
+
+		-- حدود سوداء قوية
+		text.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+		text.TextStrokeTransparency = 0
+
+		text.Font = Enum.Font.GothamBold
+		text.TextScaled = true
+
+		text.Parent = billboard
+
+		currentESPText = billboard
+	end
+
+	espStatus.Text = "ESP: شغال"
+
+end
+
+--==================================================
+-- بدء الـHold
+--==================================================
+
+local function startHold(prompt)
+
+	if not prompt then
+		return false
+	end
+
+	if not prompt.Parent then
+		return false
+	end
+
+	if not prompt.Enabled then
+		return false
+	end
+
+	if not isInRange(prompt) then
+		return false
+	end
+
+	if not isLookingAtPrompt(prompt) then
+		return false
+	end
+
+	for i = 1, HOLD_RETRIES do
+
+		if not running then
+			return false
+		end
+
+		if not prompt.Parent then
+			return false
+		end
+
+		if not prompt.Enabled then
+			return false
+		end
+
+		if not isInRange(prompt) then
+			return false
+		end
+
+		if not isLookingAtPrompt(prompt) then
+			return false
+		end
+
+		prompt:InputHoldBegin()
+
+		task.wait(RETRY_DELAY)
+
+	end
+
+	return true
+
+end
+
+--==================================================
+-- إيقاف الـHold
+--==================================================
+
+local function stopHold(prompt)
+
+	if prompt and prompt.Parent then
+		prompt:InputHoldEnd()
+	end
+
+	holding = false
+
+end
+
+--==================================================
+-- التشغيل والإيقاف
+--==================================================
+
+button.MouseButton1Click:Connect(function()
+
+	running = not running
+
+	if not running then
+
+		button.Text = "تشغيل"
+		status.Text = "الحالة: متوقف"
+		holdStatus.Text = "Hold: متوقف"
+
+		holding = false
+		processedCrate = nil
+
+		removeESP()
+
+		espStatus.Text = "ESP: متوقف"
+
+		return
+	end
+
+	button.Text = "إيقاف"
+	status.Text = "الحالة: يعمل"
+
+	task.spawn(function()
+
+		while running do
+
+			local crate = getCrate()
+
+			if not crate then
+
+				crateStatus.Text = "Crate: ينتظر"
+				holdStatus.Text = "Hold: ينتظر الدروب"
+
+				removeESP()
+
+				processedCrate = nil
+
+				task.wait(CHECK_RATE)
+
+				continue
+			end
+
+			crateStatus.Text = "Crate: موجود"
+
+			if not currentHighlight
+				or currentHighlight.Adornee ~= crate then
+
+				updateESP(crate)
+
+			end
+
+			if processedCrate == crate then
+
+				task.wait(CHECK_RATE)
+
+				continue
+			end
+
+			local prompt = crate:FindFirstChildWhichIsA(
+				"ProximityPrompt",
+				true
+			)
+
+			if not prompt then
+
+				holdStatus.Text = "Hold: ينتظر Prompt"
+
+				task.wait(CHECK_RATE)
+
+				continue
+			end
+
+			if not prompt.Enabled then
+
+				holdStatus.Text = "Hold: Prompt غير جاهز"
+
+				task.wait(CHECK_RATE)
+
+				continue
+			end
+
+			if not isInRange(prompt) then
+
+				holdStatus.Text = "Hold: بعيد"
+
+				task.wait(CHECK_RATE)
+
+				continue
+			end
+
+			if not isLookingAtPrompt(prompt) then
+
+				holdStatus.Text = "Hold: وجّه الكاميرا للدروب"
+
+				task.wait(CHECK_RATE)
+
+				continue
+			end
+
+			processedCrate = crate
+			holding = true
+
+			local completed = false
+
+			holdStatus.Text = "Hold: جاري..."
+
+			local triggerConnection
+
+			triggerConnection = prompt.Triggered:Connect(function()
+
+				completed = true
+
+				if triggerConnection then
+					triggerConnection:Disconnect()
+					triggerConnection = nil
+				end
+
+			end)
+
+			local started = startHold(prompt)
+
+			if not started then
+
+				stopHold(prompt)
+
+				if triggerConnection then
+					triggerConnection:Disconnect()
+					triggerConnection = nil
+				end
+
+				holding = false
+				processedCrate = nil
+
+				task.wait(CHECK_RATE)
+
+				continue
+			end
+
+			local startTime = os.clock()
+
+			while running
+				and prompt.Parent
+				and crate.Parent
+				and not completed
+				and os.clock() - startTime < HOLD_TIME + 1 do
+
+				if not isInRange(prompt) then
+
+					stopHold(prompt)
+
+					holding = false
+
+					holdStatus.Text = "Hold: بعيد - توقف"
+
+					if triggerConnection then
+						triggerConnection:Disconnect()
+						triggerConnection = nil
+					end
+
+					processedCrate = nil
+
+					break
+				end
+
+				if not isLookingAtPrompt(prompt) then
+
+					stopHold(prompt)
+
+					holding = false
+
+					holdStatus.Text = "Hold: الكاميرا ابتعدت - Reset"
+
+					if triggerConnection then
+						triggerConnection:Disconnect()
+						triggerConnection = nil
+					end
+
+					processedCrate = nil
+
+					break
+				end
+
+				task.wait(CHECK_RATE)
+
+			end
+
+			if holding then
+				stopHold(prompt)
+			end
+
+			if triggerConnection then
+				triggerConnection:Disconnect()
+				triggerConnection = nil
+			end
+
+			if completed then
+
+				holding = false
+				holdStatus.Text = "Hold: اكتمل"
+
+			elseif not running then
+
+				holding = false
+				holdStatus.Text = "Hold: توقف"
+
+			elseif not crate.Parent then
+
+				holding = false
+				holdStatus.Text = "Hold: الدروب اختفى"
+
+			elseif not prompt.Parent then
+
+				holding = false
+				holdStatus.Text = "Hold: Prompt اختفى"
+
+			elseif not isInRange(prompt) then
+
+				holding = false
+				holdStatus.Text = "Hold: بعيد"
+
+			elseif not isLookingAtPrompt(prompt) then
+
+				holding = false
+				holdStatus.Text = "Hold: الكاميرا ابتعدت"
+
+			end
+
+			while running and crate.Parent do
+
+				if not isInRange(prompt) then
+
+					holdStatus.Text = "Hold: بعيد"
+
+				elseif not isLookingAtPrompt(prompt) then
+
+					holdStatus.Text = "Hold: وجّه الكاميرا للدروب"
+
+				else
+
+					break
+
+				end
+
+				task.wait(CHECK_RATE)
+
+			end
+
+			processedCrate = nil
+
+		end
+	end)
 end)
